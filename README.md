@@ -6,9 +6,11 @@
 
 ![句库首页](images/preview-home.jpg)
 
-## 打开方式
+## 在线访问
 
-直接双击 `index.html` 用浏览器打开即可，离线可用。
+**GitHub Pages：** https://leverly.github.io/english-long-sentences-100/
+
+也可以直接双击 `index.html` 用浏览器打开，离线可用。
 
 也可以启动一个本地静态服务：
 
@@ -61,4 +63,4 @@ python3 -m http.server 8000
 
 ## 版权
 
-本项目仅作个人学习与教学演示使用。原书文字、例句与题目版权归原出版方所有，请勿公开传播原书内容。仓库默认设为 private。
+本项目仅作个人学习与教学演示使用。原书文字、例句与题目版权归原出版方所有。本仓库已按作者要求公开并部署 GitHub Pages；如用于公开传播或商业用途，请先确认原书授权。

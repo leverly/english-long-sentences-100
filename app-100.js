@@ -18,7 +18,7 @@
   const LEVEL_META = [
     { pill: '第 1 关', title: '抓住真正的谓语', lead: '先找出真正管整句话的主句谓语，不要被从句和非谓语骗到。' },
     { pill: '第 2 关', title: '拼出两层骨架', lead: '先拼主句，再拼第一层从句。点空位，再点词块。' },
-    { pill: '第 3 关', title: '拆开每个成分', lead: '点开每个成分，读它的作用和中考点。全看完就过关。' },
+    { pill: '第 3 关', title: '从整体拆到部分', lead: '先拆主句和从句，再一层层拆开；每拆完一层，读这一层的翻译。' },
     { pill: '第 4 关', title: '考点闯关', lead: '选对原句的准确翻译，再过一遍易错点。' }
   ];
 
@@ -34,7 +34,7 @@
     current: null,
     level: 0,
     visitedChunks: new Set(),
-    visitedComps: new Set(),
+    decomp: null,
     builder: null,
     quiz: null,
     audioTimeline: [],
@@ -293,19 +293,6 @@
     showDetail(c.text, c.role || '成分', c.note || '', `成分 ${String(i + 1).padStart(2, '0')} / ${String(rec.chunks.length).padStart(2, '0')}`);
 
   }
-  function selectComponent(rec, i) {
-    const comps = rec.components.filter(c => c.phrase);
-    const comp = comps[i];
-    if (!comp) return;
-    const norm = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
-    const target = norm(comp.phrase);
-    let ci = rec.chunks.findIndex(c => {
-      const ct = norm(c.text);
-      return ct && (target.includes(ct) || ct.includes(target) || (ct.split(' ').length >= 2 && target.includes(ct.split(' ').slice(0, 2).join(' '))));
-    });
-    if (ci >= 0) selectChunk(ci);
-    else showDetail(comp.phrase, comp.role || '成分', comp.note || '', '来自原书拆解');
-  }
   function showTip(e, i) {
     if (!window.matchMedia('(hover: hover)').matches) return;
     const rec = state.current, c = rec.chunks[i], tip = $('#hoverTip');
@@ -392,7 +379,7 @@
       else dot.textContent = String(i + 1);
     });
   }
-  const ADVANCE_MS = [1000, 900, 700, 1200];
+  const ADVANCE_MS = [1000, 900, 2200, 1200];
   function clearAuto() {
     if (state.autoTimer) { clearTimeout(state.autoTimer); state.autoTimer = null; }
   }
@@ -417,7 +404,7 @@
     renderLevelPath();
     showToast('+10 经验');
     const stars = starsOf(rec.learn);
-    coach(stars === 4 ? '四关全过，这一句通关了！' : ['谓语抓到了，继续拼骨架。','骨架拼好了，继续拆成分。','成分都拆开了，去闯最后一关。','考点也过了。'][state.level], 'good');
+    coach(stars === 4 ? '四关全过，这一句通关了！' : ['谓语抓到了，继续拼骨架。','骨架拼好了，开始从整体拆句。','整句拆完了，去闯最后一关。','考点也过了。'][state.level], 'good');
     if (stars === 4) celebrate();
     scheduleAdvance(i);
   }
@@ -435,7 +422,7 @@
     let lead = LEVEL_META[n].lead;
     if (n === 0) lead = `全句有 ${(rec.verbs && rec.verbs.length ? rec.verbs.length : 1)} 个动词性结构，只有一个真正管整句。点它。`;
     $('#levelLead').textContent = lead;
-    if (!q.levels[n]) coach(['先抓出真正的主语和谓语。','先拼主句，再拼第一层从句。','点开每个成分，看看它管什么。','选对翻译，再过一遍易错点。'][n]);
+    if (!q.levels[n]) coach(['先抓出真正的主语和谓语。','先拼主句，再拼第一层从句。','先看整句，再一层一层拆开。','选对翻译，再过一遍易错点。'][n]);
   }
   LEVEL_BUTTONS.forEach(btn => btn.addEventListener('click', () => setLevel(Number(btn.dataset.level))));
 
@@ -592,25 +579,127 @@
     if (reset) reset.addEventListener('click', () => { state.builder = makeBuilder(rec); renderBuilder(rec); });
   }
 
-  /* ---------- level 3 components ---------- */
-  function renderComps(rec) {
-    const q = quest(rec.learn);
-    const comps = (rec.components || []).filter(c => c.phrase);
-    const done = q.levels[2];
-    $('#compList').innerHTML = comps.map((c, i) => `<details class="comp" data-comp="${i}"${done || state.visitedComps.has(i) ? ' open' : ''}>
-      <summary><span>${esc(c.phrase)}</span><span class="c-role">${esc(c.role || '成分')}</span><span class="c-ico">＋</span></summary>
-      <p>${esc(c.note || '')}</p>
-    </details>`).join('') || `<p class="feedback">本句没有单独列出的修饰成分。</p>`;
-    $('#compProgress').textContent = `${done ? comps.length : state.visitedComps.size} / ${comps.length}`;
-    if (done) state.visitedComps = new Set(comps.map((_, i) => i));
-    $$('#compList .comp').forEach(el => el.addEventListener('toggle', () => {
-      if (!el.open) return;
-      const i = Number(el.dataset.comp);
-      state.visitedComps.add(i);
-      $('#compProgress').textContent = `${state.visitedComps.size} / ${comps.length}`;
-      selectComponent(rec, i);
-      if (state.visitedComps.size >= comps.length) completeLevel(2);
-    }));
+  /* ---------- level 3 progressive decomposition ---------- */
+  const normWords = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  function chunkMatches(text, chunkText) {
+    const t = normWords(text), c = normWords(chunkText);
+    if (!t || !c) return false;
+    return t === c || ` ${t} `.includes(` ${c} `) || ` ${c} `.includes(` ${t} `);
+  }
+  function phraseMatches(a, b) {
+    const t = normWords(a), c = normWords(b);
+    if (!t || !c) return false;
+    if (t === c) return true;
+    const tw = t.split(' ').length, cw = c.split(' ').length;
+    return tw >= 2 && cw >= 2 && (` ${t} `.includes(` ${c} `) || ` ${c} `.includes(` ${t} `));
+  }
+  function partChunks(rec, part) {
+    if (!part || !part.text) return [];
+    return rec.chunks.map((c, i) => chunkMatches(part.text, c.text) ? i : -1).filter(i => i >= 0);
+  }
+  function layerChunks(rec, layer) {
+    const set = new Set();
+    (layer.parts || []).forEach(p => partChunks(rec, p).forEach(i => set.add(i)));
+    return [...set];
+  }
+  function clearFocus() {
+    $$('#sentence .chunk').forEach(el => el.classList.remove('dim-focus', 'part-focus'));
+    $$('#compList .dc-part').forEach(el => el.classList.remove('selected'));
+  }
+  function paintFocus(indices) {
+    clearFocus();
+    if (!indices || !indices.length) return;
+    const set = new Set(indices);
+    $$('#sentence .chunk').forEach(el => {
+      const i = Number(el.dataset.ci);
+      el.classList.add(set.has(i) ? 'part-focus' : 'dim-focus');
+    });
+  }
+  function selectPart(rec, li, pi) {
+    const layer = rec.layers[li];
+    const part = layer && layer.parts && layer.parts[pi];
+    if (!part) return;
+    const cis = partChunks(rec, part);
+    paintFocus(cis);
+    $$('#compList .dc-part').forEach(el => el.classList.toggle('selected', Number(el.dataset.l) === li && Number(el.dataset.p) === pi));
+    const comp = (rec.components || []).find(c => phraseMatches(part.text, c.phrase));
+    const note = comp ? comp.note : `在「${layer.label || '这一层'}」中作${part.role || '成分'}。`;
+    showDetail(part.text, part.role || '成分', note || '', `第 ${li + 1} 层 · 第 ${pi + 1} 部分`);
+  }
+  function decompState(rec) {
+    const done = quest(rec.learn).levels[2];
+    if (!state.decomp || state.decomp.learn !== rec.learn) {
+      state.decomp = { learn: rec.learn, opened: done ? (rec.layers || []).length : 0 };
+    }
+    return state.decomp;
+  }
+  function openLayer(rec, li) {
+    const d = decompState(rec);
+    if (li !== d.opened) return;
+    d.opened = Math.min(li + 1, (rec.layers || []).length);
+    renderDecomp(rec);
+    const layer = rec.layers[li];
+    paintFocus(layerChunks(rec, layer));
+    const parts = layer.parts || [];
+    if (parts.length) {
+      const first = partChunks(rec, parts[0]);
+      if (first.length) showDetail(parts[0].text, parts[0].role || '成分', (rec.components.find(c => phraseMatches(parts[0].text, c.phrase)) || {}).note || `在「${layer.label || '这一层'}」中作${parts[0].role || '成分'}。`, `第 ${li + 1} 层 · 第 1 部分`);
+    }
+    if (d.opened >= (rec.layers || []).length) {
+      setTimeout(() => paintFocus([]), 250);
+      completeLevel(2);
+    }
+  }
+  function renderDecomp(rec) {
+    const layers = rec.layers || [];
+    const d = decompState(rec);
+    const done = quest(rec.learn).levels[2];
+    const opened = done ? layers.length : d.opened;
+    $('#compProgress').textContent = `${opened} / ${layers.length} 层`;
+    if (!layers.length) {
+      $('#compList').innerHTML = '<p class="feedback">本句没有可分层的骨架。</p>';
+      return;
+    }
+    const intro = layers.length === 1
+      ? '整句只有一层骨架，把它拆开看看。'
+      : `整句先分成 ${layers.length} 层：${layers.map(l => l.label || '骨架').join(' → ')}。`;
+    const cards = layers.map((layer, li) => {
+      const isDone = li < opened;
+      const isActive = li === opened;
+      const locked = li > opened;
+      const parts = (layer.parts || []).filter(p => p && p.text);
+      const partHtml = parts.map((p, pi) => `<button class="dc-part" type="button" data-l="${li}" data-p="${pi}" style="animation-delay:${pi * 55}ms">
+        <span class="dc-role">${esc(p.role || '成分')}</span>
+        <span class="dc-text">${esc(p.text)}</span>
+      </button>`).join('');
+      let body = '';
+      if (isDone) {
+        body = `<div class="dc-parts">${partHtml}</div>
+          <div class="dc-trans"><span>这一层的翻译</span><p>${esc(layer.cn || rec.translation)}</p></div>`;
+      } else if (isActive) {
+        body = `<p class="dc-hint">${esc(layer.kind || '')}${layer.kind ? ' · ' : ''}先看这一层，再把它拆开。</p>
+          <div class="dc-actions"><button class="dc-open" type="button" data-open="${li}">拆开这一层 →</button></div>`;
+      } else {
+        body = `<p class="dc-locked">先拆完上一层，再到这里。</p>`;
+      }
+      return `<article class="dc-layer${isDone ? ' done' : ''}${isActive ? ' active' : ''}${locked ? ' locked' : ''}" data-layer="${li}">
+        <div class="dc-head">
+          <span class="dc-dot">${isDone ? '✓' : (locked ? '🔒' : (li + 1))}</span>
+          <div class="dc-title"><b>${esc(layer.label || `第 ${li + 1} 层`)}</b><span>${esc(layer.kind || '')}</span></div>
+          <span class="dc-count">${isDone ? parts.length : 0} / ${parts.length} 部分</span>
+        </div>
+        <div class="dc-body">${body}</div>
+      </article>`;
+    }).join('');
+    const final = opened >= layers.length
+      ? `<div class="dc-final"><span>整句译文</span><p>${esc(rec.translation)}</p></div>` : '';
+    $('#compList').innerHTML = `<p class="dc-intro">${esc(intro)}</p>${cards}${final}`;
+    if (done || opened >= layers.length) {
+      state.decomp.opened = layers.length;
+      if (!done) completeLevel(2);
+    }
+    $$('#compList .dc-open').forEach(btn => btn.addEventListener('click', () => openLayer(rec, Number(btn.dataset.open))));
+    $$('#compList .dc-part').forEach(btn => btn.addEventListener('click', () => selectPart(rec, Number(btn.dataset.l), Number(btn.dataset.p))));
   }
 
   /* ---------- level 4 quiz ---------- */
@@ -673,7 +762,7 @@
     clearAuto();
     state.current = rec;
     state.visitedChunks = new Set();
-    state.visitedComps = new Set();
+    state.decomp = null;
     state.builder = makeBuilder(rec);
     state.quiz = makeQuiz(rec);
     const idx = DATA.findIndex(d => d.learn === rec.learn);
@@ -694,7 +783,7 @@
     renderLegend(rec);
     renderVerbs(rec);
     renderBuilder(rec);
-    renderComps(rec);
+    renderDecomp(rec);
     renderQuiz(rec);
     renderDetailEmpty();
     loadAudio(rec);

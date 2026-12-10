@@ -38,7 +38,8 @@
     builder: null,
     quiz: null,
     audioTimeline: [],
-    speaking: false
+    speaking: false,
+    autoTimer: null
   };
 
   /* ---------- progress ---------- */
@@ -391,14 +392,19 @@
       else dot.textContent = String(i + 1);
     });
   }
-  function updateNextButton() {
-    const rec = state.current, q = quest(rec.learn), btn = $('#nextLevelBtn');
-    const done = q.levels[state.level];
-    btn.hidden = !done;
-    if (!done) return;
-    btn.textContent = state.level < 3
-      ? ['继续 · 拼骨架', '继续 · 拆成分', '继续 · 考点闯关'][state.level]
-      : '下一句 →';
+  const ADVANCE_MS = [1000, 900, 700, 1200];
+  function clearAuto() {
+    if (state.autoTimer) { clearTimeout(state.autoTimer); state.autoTimer = null; }
+  }
+  function scheduleAdvance(i) {
+    clearAuto();
+    const learn = state.current.learn;
+    state.autoTimer = setTimeout(() => {
+      state.autoTimer = null;
+      if (!state.current || state.current.learn !== learn || state.level !== i) return;
+      if (i < 3) setLevel(i + 1);
+      else go(1);
+    }, ADVANCE_MS[i]);
   }
   function completeLevel(i) {
     const rec = state.current, q = quest(rec.learn);
@@ -409,15 +415,16 @@
     updateHud();
     updateReaderStars();
     renderLevelPath();
-    updateNextButton();
     showToast('+10 经验');
     const stars = starsOf(rec.learn);
     coach(stars === 4 ? '四关全过，这一句通关了！' : ['谓语抓到了，继续拼骨架。','骨架拼好了，继续拆成分。','成分都拆开了，去闯最后一关。','考点也过了。'][state.level], 'good');
     if (stars === 4) celebrate();
+    scheduleAdvance(i);
   }
   function setLevel(n) {
     const rec = state.current;
     if (!rec) return;
+    clearAuto();
     const q = quest(rec.learn);
     if (n > 0 && !q.levels[n - 1]) return;
     state.level = n;
@@ -428,14 +435,9 @@
     let lead = LEVEL_META[n].lead;
     if (n === 0) lead = `全句有 ${(rec.verbs && rec.verbs.length ? rec.verbs.length : 1)} 个动词性结构，只有一个真正管整句。点它。`;
     $('#levelLead').textContent = lead;
-    updateNextButton();
     if (!q.levels[n]) coach(['先抓出真正的主语和谓语。','先拼主句，再拼第一层从句。','点开每个成分，看看它管什么。','选对翻译，再过一遍易错点。'][n]);
   }
   LEVEL_BUTTONS.forEach(btn => btn.addEventListener('click', () => setLevel(Number(btn.dataset.level))));
-  $('#nextLevelBtn').addEventListener('click', () => {
-    if (state.level < 3) setLevel(state.level + 1);
-    else go(1);
-  });
 
   /* ---------- level 1 ---------- */
   function mainPredText(rec) {
@@ -668,6 +670,7 @@
 
   /* ---------- reader ---------- */
   function renderReader(rec) {
+    clearAuto();
     state.current = rec;
     state.visitedChunks = new Set();
     state.visitedComps = new Set();
@@ -712,6 +715,7 @@
     updateHud();
   }
   function showHome() {
+    clearAuto();
     stopAudio();
     $('#readerView').hidden = true;
     $('#homeView').hidden = false;
